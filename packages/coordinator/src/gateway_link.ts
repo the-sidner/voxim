@@ -10,7 +10,12 @@
  * down is a logged condition, not a fatal error.
  */
 import { encodeFrame, makeFrameReader } from "@voxim/protocol";
-import type { ServiceHandshake, ServiceHandshakeAck } from "@voxim/protocol";
+import type {
+  ServiceHandshake,
+  ServiceHandshakeAck,
+  TileCommandEnvelope,
+  WorldEventEnvelope,
+} from "@voxim/protocol";
 
 export interface GatewayLinkConfig {
   /** WebTransport URL of the gateway, e.g. "https://gateway:8080". */
@@ -20,6 +25,8 @@ export interface GatewayLinkConfig {
   gatewayCertHashHex?: string;
   /** Reconnect delay in ms. Default 5000. */
   retryMs?: number;
+  /** Called for each WorldEvent forwarded by the gateway from a tile. */
+  onEvent?: (event: WorldEventEnvelope) => void;
 }
 
 export class GatewayLink {
@@ -86,15 +93,17 @@ export class GatewayLink {
     this.connected = true;
     console.log("[GatewayLink] handshake ok");
 
-    // Block until the session closes. Subsequent T-139 work consumes
-    // command frames here; for now we just keep the stream alive.
+    // Read WorldEvents forwarded from tiles; the gateway is the switchboard.
     try {
       while (!this.closed) {
         const frame = await frames.readJson();
         if (frame === null) break; // remote closed
-        // T-139 will dispatch frame as a TileCommand-relayed-from-tile or
-        // similar; for now log and discard so the dev loop is observable.
-        console.log("[GatewayLink] received frame:", frame);
+        const env = frame as WorldEventEnvelope;
+        if (env?.type === "world_event" && env.event) {
+          this.config.onEvent?.(env);
+        } else {
+          console.warn("[GatewayLink] dropped unknown frame:", frame);
+        }
       }
     } catch (err) {
       console.warn(`[GatewayLink] stream error: ${(err as Error).message}`);
@@ -107,9 +116,9 @@ export class GatewayLink {
     }
   }
 
-  /** Send an event/command up to the gateway. T-139 wires the actual senders. */
-  async send(value: unknown): Promise<void> {
+  /** Send a TileCommand down to the targeted tile via the gateway. */
+  async sendCommand(cmd: TileCommandEnvelope): Promise<void> {
     if (!this.writer) throw new Error("gateway link not connected");
-    await this.writer.write(encodeFrame(value));
+    await this.writer.write(encodeFrame(cmd));
   }
 }
