@@ -38,7 +38,7 @@
 # interfaces and you only want voxim on one of them.
 #
 # Required `.env` entries beyond the base:
-#   VOXIM_DOMAIN   public DNS name, e.g. voxim.4npserver.com
+#   VOXIM_DOMAIN   public DNS name, e.g. voxim.example.com
 #   ACME_EMAIL     Let's Encrypt contact email (recommended)
 #
 # Bring up:    docker compose -f docker-compose.prod.yml --env-file .env up -d
